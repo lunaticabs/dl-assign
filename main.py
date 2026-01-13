@@ -1,3 +1,4 @@
+import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -146,7 +147,7 @@ def run_style_transfer(
     content_img,
     style_img,
     input_img,
-    num_steps=500,  # 步数可以稍微加一点
+    num_steps=500,
     style_weight=1000000,
     content_weight=1,
 ):
@@ -155,24 +156,20 @@ def run_style_transfer(
         cnn, style_img, content_img
     )
 
-    # 【关键修改】使用 Adam 替换 LBFGS，学习率给 0.05 左右效果较好
-    optimizer = optim.Adam([input_img.requires_grad_()], lr=0.01)
+    # 记得用 0.02 学习率防止梯度爆炸
+    optimizer = optim.Adam([input_img.requires_grad_()], lr=0.005)
 
     print("Optimizing..")
     run = [0]
+    history = []  # 用于存储中间图片
 
     while run[0] <= num_steps:
-        # 1. 限制像素范围在 0-1 之间
         with torch.no_grad():
             input_img.clamp_(0, 1)
 
-        # 2. 清空梯度
         optimizer.zero_grad()
-
-        # 3. 前向传播
         model(input_img)
 
-        # 4. 计算 Loss
         style_score = 0
         content_score = 0
 
@@ -185,28 +182,61 @@ def run_style_transfer(
         content_score *= content_weight
 
         loss = style_score + content_score
-
-        # 5. 反向传播与更新
         loss.backward()
         optimizer.step()
 
         run[0] += 1
-        if run[0] % 50 == 0:
+
+        # --- 新增功能：记录过程 ---
+        if run[0] % 100 == 0 or run[0] == num_steps:
             print(
                 "run {}: Style Loss : {:4f} Content Loss: {:4f}".format(
                     run[0], style_score.item(), content_score.item()
                 )
             )
 
-    # 最后再修正一次像素范围
+            # 1. 复制当前张量 (Clone) 并切断梯度 (Detach)
+            # 2. 搬运到 CPU
+            # 3. 限制范围 0-1
+            snapshot = input_img.clone().detach().cpu().clamp(0, 1)
+
+            # 4. 转换维度: (1, 3, H, W) -> (H, W, 3) 适配 Matplotlib
+            snapshot = snapshot.squeeze(0).permute(1, 2, 0).numpy()
+
+            history.append(snapshot)
+        # ------------------------
+
     with torch.no_grad():
         input_img.clamp_(0, 1)
 
-    return input_img
+    return input_img, history  # 返回最终结果和历史记录
 
 
 # 执行并保存
-output = run_style_transfer(cnn, content_img, style_img, input_img)
+# 1. 运行迁移（注意这里接收两个返回值了）
+output, history = run_style_transfer(
+    cnn, content_img, style_img, input_img, num_steps=500
+)
 
+# 2. 保存最终结果
 save_image(output, "output_art.jpg")
-print("✅ 完成！图片已保存为 output_art.jpg")
+print("✅ 最终图片已保存为 output_art.jpg")
+
+# 3. 使用 Matplotlib 绘制演变过程
+print("📊 正在绘制训练过程对比图...")
+
+# 根据保存的图片数量创建子图
+num_images = len(history)
+fig, axes = plt.subplots(1, num_images, figsize=(15, 5))  # 宽15高5的画布
+
+# 如果只有一张图（防止报错）
+if num_images == 1:
+    axes = [axes]
+
+for i, img in enumerate(history):
+    axes[i].imshow(img)
+    axes[i].set_title(f"Step {(i + 1) * 100}")  # 标题显示步数
+    axes[i].axis("off")  # 关掉坐标轴刻度，只看图
+
+plt.tight_layout()
+plt.show()  # 这会弹出一个窗口显示对比图

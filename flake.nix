@@ -21,7 +21,7 @@
       in
       {
         devShells.default = pkgs.mkShell {
-          # 这里列出系统级的依赖
+
           buildInputs = with pkgs; [
             python313
             python313Packages.torch
@@ -30,7 +30,6 @@
             python313Packages.matplotlib
           ];
 
-          # 进入 Shell 后的自动钩子
           shellHook = ''
             fish
           '';
